@@ -1,0 +1,65 @@
+WITH grupo_usuarios AS (
+  SELECT 
+    fullVisitorId AS user_id,
+    DATE_TRUNC(MIN(PARSE_DATE('%Y%m%d', date)), MONTH) AS mes_registro
+  FROM 
+    `bigquery-public-data.google_analytics_sample.ga_sessions_*`
+  WHERE 
+    _TABLE_SUFFIX BETWEEN '20160801' AND '20170801'
+  GROUP BY 
+    fullVisitorId
+),
+
+todas_las_visitas AS (
+  SELECT 
+    fullVisitorId AS user_id,
+    DATE_TRUNC(PARSE_DATE('%Y%m%d', date), MONTH) AS mes_visita
+  FROM 
+    `bigquery-public-data.google_analytics_sample.ga_sessions_*`
+  WHERE 
+    _TABLE_SUFFIX BETWEEN '20160801' AND '20170801'
+  GROUP BY 
+    fullVisitorId, date
+),
+
+base_seguimiento AS (
+  SELECT 
+    g.mes_registro,
+    v.user_id,
+    DATE_DIFF(v.mes_visita, g.mes_registro, MONTH) AS meses_transcurridos
+  FROM 
+    todas_las_visitas v
+  INNER JOIN 
+    grupo_usuarios g ON v.user_id = g.user_id
+),
+
+matriz_numerica AS (
+  -- Agrupamos primero los conteos para poder hacer las divisiones limpiamente
+  SELECT 
+    mes_registro,
+    COUNT(DISTINCT CASE WHEN meses_transcurridos = 0 THEN user_id END) AS total_registrados,
+    COUNT(DISTINCT CASE WHEN meses_transcurridos = 1 THEN user_id END) AS mes_1,
+    COUNT(DISTINCT CASE WHEN meses_transcurridos = 2 THEN user_id END) AS mes_2,
+    COUNT(DISTINCT CASE WHEN meses_transcurridos = 3 THEN user_id END) AS mes_3,
+    COUNT(DISTINCT CASE WHEN meses_transcurridos = 4 THEN user_id END) AS mes_4
+  FROM 
+    base_seguimiento
+  GROUP BY 
+    mes_registro
+)
+
+-- Calculamos los porcentajes de Retención
+SELECT 
+  mes_registro,
+  total_registrados,
+  -- El mes 0 siempre será el 100%
+  100.0 AS mes_0_retencion,
+  -- Redondeamos a 2 decimales para que se vea limpio
+  ROUND(SAFE_DIVIDE(mes_1, total_registrados) * 100, 2) AS mes_1_retencion,
+  ROUND(SAFE_DIVIDE(mes_2, total_registrados) * 100, 2) AS mes_2_retencion,
+  ROUND(SAFE_DIVIDE(mes_3, total_registrados) * 100, 2) AS mes_3_retencion,
+  ROUND(SAFE_DIVIDE(mes_4, total_registrados) * 100, 2) AS mes_4_retencion
+FROM 
+  matriz_numerica
+ORDER BY 
+  mes_registro;
